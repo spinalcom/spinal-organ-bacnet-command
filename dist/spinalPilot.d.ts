@@ -1,14 +1,13 @@
 import { IRequest } from "spinal-model-bacnet";
+import { SpinalBmsEndpoint } from "spinal-model-bmsnetwork";
 declare class SpinalPilot {
-    private static _instance;
-    private _bacnetClient;
-    private constructor();
-    static getInstance(): SpinalPilot;
-    sendPilotRequest(request: IRequest): Promise<boolean>;
-    private writeProperty;
-    private useDataType;
-    private _convertValueToBoolean;
-    private getDataTypes;
+    client: any;
+    constructor();
+    queue: any;
+    sendPilotRequest(request: IRequest & {
+        priority?: number;
+    }, endpointElement: SpinalBmsEndpoint): Promise<boolean>;
+    private _getBacnetPriority;
 }
 declare const spinalPilot: SpinalPilot;
 export default spinalPilot;

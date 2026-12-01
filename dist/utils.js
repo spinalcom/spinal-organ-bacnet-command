@@ -31,23 +31,40 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
         step((generator = generator.apply(thisArg, _arguments || [])).next());
     });
 };
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.bindEndpoints = exports.getAllBmsEndpoint = exports.getStartNode = exports.getGraph = void 0;
+exports.bindEndpoints = exports.getAllBmsEndpoint = exports.getStartNode = exports.getGraph = exports.EndPointProcess = void 0;
 const spinal_core_connectorjs_type_1 = require("spinal-core-connectorjs_type");
 const spinal_model_bmsnetwork_1 = require("spinal-model-bmsnetwork");
-const spinalPilot_1 = require("./spinalPilot");
+const spinalPilot_js_1 = require("./spinalPilot.js");
 const spinal_env_viewer_plugin_documentation_service_1 = require("spinal-env-viewer-plugin-documentation-service");
-const _ = require("lodash");
-const spinal_lib_organ_monitoring_1 = require("spinal-lib-organ-monitoring");
+const spinal_lib_organ_monitoring_1 = __importDefault(require("spinal-lib-organ-monitoring"));
 const ATTRIBUTE_CATEGORY_NAME = "default";
 const ATTRIBUTE_NAME = "controlValue";
 const DEFAULT_COMMAND_VALUE = "undefined";
 const endpointToDeviceMap = new Map();
 const isInitiated = {};
+class EndPointProcess extends spinal_core_connectorjs_type_1.Process {
+    constructor(models, onchange_construction, f) {
+        super(models.map(m => m.modelToBind), onchange_construction);
+        this.mapData = models;
+        this.f = f;
+    }
+    onchange() {
+        for (const { modelToBind, modelInCb } of this.mapData) {
+            if (modelToBind.has_been_directly_modified())
+                this.f(modelInCb);
+        }
+    }
+}
+exports.EndPointProcess = EndPointProcess;
+EndPointProcess._constructorName = 'EndPointProcess';
 function getGraph(connect, digitaltwin_path, config) {
     return new Promise((resolve, reject) => {
         spinal_core_connectorjs_type_1.spinalCore.load(connect, digitaltwin_path, (graph) => __awaiter(this, void 0, void 0, function* () {
-            spinal_lib_organ_monitoring_1.default.init(connect, config.name + "-config", config.host, config.protocol, parseInt(config.port));
+            spinal_lib_organ_monitoring_1.default.init(connect, config.name, config.host, config.protocol, parseInt(config.port));
             resolve(graph);
         }), () => reject(new Error(`No digitaltwin found at ${digitaltwin_path}`)));
     });
@@ -74,24 +91,63 @@ function getStartNode(context, categoryName, groupName) {
 }
 exports.getStartNode = getStartNode;
 function getAllBmsEndpoint(startNode, context) {
-    if (!context)
-        context = startNode;
-    return startNode.findInContext(context, (node) => {
-        if (node.getType().get() === spinal_model_bmsnetwork_1.SpinalBmsEndpoint.nodeTypeName) {
-            return true;
+    return __awaiter(this, void 0, void 0, function* () {
+        if (!context)
+            context = startNode;
+        const errors = [];
+        const res = yield startNode.findInContext(context, (node) => {
+            try {
+                if (node.getType().get() === spinal_model_bmsnetwork_1.SpinalBmsEndpoint.nodeTypeName) {
+                    return true;
+                }
+            }
+            catch (error) {
+                errors.push(node._server_id);
+            }
+            return false;
+        });
+        if (errors.length > 0) {
+            console.warn(`Errors occurred for nodes with server IDs: ${errors.join(', ')}`);
         }
-        return false;
+        return res;
     });
 }
 exports.getAllBmsEndpoint = getAllBmsEndpoint;
 function bindEndpoints(endpoints) {
     return __awaiter(this, void 0, void 0, function* () {
-        const splitedEndpoints = _.chunk(endpoints, 10);
-        while (splitedEndpoints.length > 0) {
-            const _temp = splitedEndpoints.pop();
-            const promises = _temp.map(endpointNode => _bindEndpoint(endpointNode));
-            yield Promise.all(promises);
-        }
+        // const splitedEndpoints = _.chunk(endpoints, 10);
+        // while (splitedEndpoints.length > 0) {
+        //     const _temp = splitedEndpoints.pop();
+        //     // const promises = _temp.map(endpointNode => _bindEndpoint(endpointNode));
+        //     // await Promise.all(promises);
+        // }
+        // const id = endpointNode.getId().get();
+        // const modificationDate = endpointNode.info.directModificationDate;
+        // modificationDate.bind(async () => {
+        //     if (isInitiated[id]) {
+        //         const { controlValue, device, element } = await _getEndpointData(endpointNode);
+        //         const newValue = controlValue.value.get();
+        //         const success = await sendUpdateRequest(element, device, newValue);
+        //         if (success) element.currentValue.set(newValue);
+        //     } else {
+        //         isInitiated[id] = true;
+        //     }
+        // }, false)
+        const endpointsData = endpoints.map((e) => ({ modelToBind: e.info.directModificationDate, modelInCb: e }));
+        new EndPointProcess(endpointsData, true, (endpointNode) => __awaiter(this, void 0, void 0, function* () {
+            const id = endpointNode.getId().get();
+            if (isInitiated[id]) {
+                const { controlValue, device, element } = yield _getEndpointData(endpointNode);
+                const newValue = controlValue.value.get();
+                const success = yield sendUpdateRequest(element, device, newValue);
+                if (success)
+                    element.currentValue.set(newValue);
+            }
+            else {
+                yield _getEndpointControlValue(endpointNode); // on s'assure que l'attribut de controlValue est créé avant de binder le listener, pour éviter les problèmes
+                isInitiated[id] = true;
+            }
+        }));
     });
 }
 exports.bindEndpoints = bindEndpoints;
@@ -107,24 +163,20 @@ function _getGroupByName(context, category, groupName) {
         return groups.find(el => el.getName().get() === groupName);
     });
 }
-function _bindEndpoint(endpointNode) {
-    return __awaiter(this, void 0, void 0, function* () {
-        const id = endpointNode.getId().get();
-        const modificationDate = endpointNode.info.directModificationDate;
-        modificationDate.bind(() => __awaiter(this, void 0, void 0, function* () {
-            if (isInitiated[id]) {
-                const { controlValue, device, element } = yield _getEndpointData(endpointNode);
-                const newValue = controlValue.value.get();
-                const success = yield sendUpdateRequest(element, device, newValue);
-                if (success)
-                    element.currentValue.set(newValue);
-            }
-            else {
-                isInitiated[id] = true;
-            }
-        }), false);
-    });
-}
+// async function _bindEndpoint(endpointNode: SpinalNode) {
+//     const id = endpointNode.getId().get();
+//     const modificationDate = endpointNode.info.directModificationDate;
+//     modificationDate.bind(async () => {
+//         if (isInitiated[id]) {
+//             const { controlValue, device, element } = await _getEndpointData(endpointNode);
+//             const newValue = controlValue.value.get();
+//             const success = await sendUpdateRequest(element, device, newValue);
+//             if (success) element.currentValue.set(newValue);
+//         } else {
+//             isInitiated[id] = true;
+//         }
+//     }, false)
+// }
 function sendUpdateRequest(endpointElement, device, newValue) {
     return __awaiter(this, void 0, void 0, function* () {
         // const [organNode] = await this.getEndpointOrgan(nodeId);
@@ -142,8 +194,8 @@ function sendUpdateRequest(endpointElement, device, newValue) {
             objectId: { type: endpointElement.typeId.get(), instance: endpointElement.id.get() },
             value: newValue,
         };
-        console.log(newValue != null ? endpointElement.name.get() + ` a changé de value => ${newValue}` : "Priorité relachée pour le : " + endpointElement.name.get());
-        return spinalPilot_1.spinalPilot.sendPilotRequest(request);
+        // console.log(newValue != null ? endpointElement.name.get() + ` a changé de value => ${newValue}` : "Priorité relachée pour le : " + endpointElement.name.get());
+        return spinalPilot_js_1.spinalPilot.sendPilotRequest(request, endpointElement);
         // const spinalPilot = new SpinalPilotModel(organ, requests);
         // await spinalPilot.addToNode(endpointNode);
         // return spinalPilot;
@@ -157,6 +209,8 @@ function _getEndpointDevice(endpoint) {
         let queue = [endpoint];
         while (queue.length > 0) {
             const current = queue.shift();
+            if (!current)
+                continue;
             if (current.getType().get() === spinal_model_bmsnetwork_1.SpinalBmsDevice.nodeTypeName) {
                 endpointToDeviceMap.set(endpointId, current);
                 return current;
