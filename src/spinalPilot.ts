@@ -42,7 +42,11 @@ class SpinalPilot {
 			const releasePriority = false; // Set to true if you want to release the priority after the request is sent
 			if (!request.priority) request.priority = this._getBacnetPriority();
 
-			const data = await BacnetUtilities.sendPilotRequest(request, releasePriority);
+			const data = await this.queue.add(async () => {
+				const result = await BacnetUtilities.sendPilotRequest(request, releasePriority);
+				await new Promise(resolve => setTimeout(resolve, 1));
+				return result;
+			});
 			console.log(request.value != null ? endpointName + ` a changé de value => ${request.value}` : "Priorité relachée pour le : " + endpointName);
 
 			return data;
