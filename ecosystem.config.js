@@ -1,5 +1,4 @@
 require("json5/lib/register");
-const pm2 = require("pm2");
 
 module.exports = {
   apps: [

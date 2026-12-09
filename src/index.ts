@@ -24,7 +24,7 @@
 
 
 import * as path from "path";
-require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+require("dotenv").config({ path: path.resolve(__dirname, "../.env"), quiet: true });
 import { getGraph, getStartNode, getAllBmsEndpoint, bindEndpoints } from "./utils.js";
 import { SpinalContext } from "spinal-model-graph";
 import { spinalCore, FileSystem } from "spinal-core-connectorjs_type";

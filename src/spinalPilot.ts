@@ -25,8 +25,7 @@
 import { IRequest } from "spinal-model-bacnet";
 import { SpinalBmsDevice, SpinalBmsEndpoint, SpinalBmsEndpointGroup } from "spinal-model-bmsnetwork";
 // import * as bacnet from "bacstack";
-const pQueue = require("@esm2cjs/p-queue").default;
-const { AbortError } = require("@esm2cjs/p-queue");
+const pQueue = require("p-queue").default;
 import BacnetUtilities from "./BacnetUtils.js";
 
 class SpinalPilot {
